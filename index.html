@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pocket Voz — Travessia do Sapo</title>
+
+  <!-- TensorFlow.js + Speech Commands (modelo pré-treinado directional4w) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.5.4/dist/speech-commands.min.js"></script>
+
+  <style>
+    :root {
+      --shell: #f4d35e;
+      --shell-shadow: #d4a72c;
+      --bezel: #2b2d42;
+      --screen-bg: #1b4332;
+      --ink: #1e1e24;
+      --btn-dark: #2b2d42;
+      --btn-red: #ef476f;
+      --btn-teal: #06d6a0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #e0fbfc 0%, #98c1d9 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      color: var(--ink);
+    }
+
+    /* Carcaça do Console Portátil */
+    .console {
+      width: 100%;
+      max-width: 440px;
+      background: var(--shell);
+      border-radius: 28px 28px 64px 28px;
+      padding: 22px 22px 28px;
+      box-shadow:
+        0 18px 0 var(--shell-shadow),
+        0 28px 50px rgba(0, 0, 0, 0.25),
+        inset 0 4px 0 rgba(255, 255, 255, 0.5);
+      border: 3px solid #2b2d42;
+    }
+
+    /* Topo da Carcaça */
+    .console-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 0 4px;
+    }
+
+    .logo {
+      font-weight: 900;
+      font-size: 1.05rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #2b2d42;
+    }
+
+    .logo span {
+      background: #2b2d42;
+      color: var(--shell);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      margin-left: 4px;
+      vertical-align: middle;
+    }
+
+    .led-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #2b2d42;
+    }
+
+    .led {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #6c757d;
+      border: 2px solid #2b2d42;
+      transition: all 0.2s ease;
+    }
+
+    .led.on {
+      background: #06d6a0;
+      box-shadow: 0 0 10px #06d6a0;
+    }
+
+    .led.loading {
+      background: #ff9f1c;
+      animation: blink 0.6s infinite;
+    }
+
+    .led.error {
+      background: #ef476f;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* Moldura da Tela LCD */
+    .screen-bezel {
+      background: var(--bezel);
+      border-radius: 16px 16px 34px 16px;
+      padding: 14px 14px 18px;
+      box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.5);
+    }
+
+    .hud-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #edf2f4;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      padding: 0 4px;
+      font-family: monospace;
+    }
+
+    .hud-strip .val {
+      color: #ffd166;
+    }
+
+    .screen-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--screen-bg);
+      border: 3px solid #141521;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Telas de Início / Game Over dentro do LCD */
+    .lcd-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(20, 21, 33, 0.9);
+      color: #f8f9fa;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      gap: 12px;
+      transition: opacity 0.2s ease;
+    }
+
+    .lcd-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .lcd-overlay h2 {
+      font-size: 1.45rem;
+      font-weight: 900;
+      color: #ffd166;
+    }
+
+    .lcd-overlay p {
+      font-size: 0.84rem;
+      color: #cbd5e1;
+      line-height: 1.4;
+      max-width: 280px;
+    }
+
+    .lcd-btn {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.86rem;
+      font-weight: 800;
+      cursor: pointer;
+      width: 100%;
+      max-width: 250px;
+      transition: transform 0.1s ease;
+    }
+
+    .lcd-btn:active {
+      transform: scale(0.96);
+    }
+
+    .lcd-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .lcd-btn.primary {
+      background: var(--btn-teal);
+      color: #0b251c;
+    }
+
+    /* Visor de Voz Integrado */
+    .voice-ticker {
+      margin-top: 10px;
+      background: #141521;
+      border-radius: 8px;
+      padding: 7px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: monospace;
+      font-size: 0.78rem;
+      color: #8d99ae;
+    }
+
+    .voice-ticker strong {
+      color: #06d6a0;
+      text-transform: uppercase;
+    }
+
+    /* Mensagem de erro */
+    .error-banner {
+      display: none;
+      margin-top: 12px;
+      background: #ef476f;
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 2px solid #2b2d42;
+      line-height: 1.35;
+    }
+
+    .error-banner.visible {
+      display: block;
+    }
+
+    /* Área Inferior: Controles Físicos */
+    .controls-area {
+      margin-top: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 8px;
+    }
+
+    /* D-Pad Físico (indicador visual dos comandos de voz) */
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 38px);
+      grid-template-rows: repeat(3, 38px);
+      gap: 2px;
+    }
+
+    .dpad-btn {
+      background: var(--btn-dark);
+      color: #edf2f4;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 0 #141521;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+
+    .dpad-btn:active,
+    .dpad-btn.lit {
+      background: var(--btn-teal);
+      color: #141521;
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #141521;
+    }
+
+    .dpad-center {
+      background: var(--btn-dark);
+      border-radius: 4px;
+    }
+
+    /* Botões A/B e Alto-falante */
+    .right-controls {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 14px;
+    }
+
+    .ab-buttons {
+      display: flex;
+      gap: 12px;
+      transform: rotate(-14deg);
+    }
+
+    .round-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 2px solid #2b2d42;
+      background: var(--btn-red);
+      color: #fff;
+      font-weight: 900;
+      font-size: 0.85rem;
+      box-shadow: 0 4px 0 #9d174d;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .round-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #9d174d;
+    }
+
+    .speaker {
+      display: flex;
+      gap: 5px;
+      transform: rotate(-20deg);
+      margin-right: 4px;
+    }
+
+    .slot {
+      width: 5px;
+      height: 24px;
+      background: rgba(43, 45, 66, 0.35);
+      border-radius: 99px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="console">
+    <!-- Topo da Carcaça -->
+    <div class="console-top">
+      <div class="logo">POCKET<span>VOZ</span></div>
+      <div class="led-group">
+        <span class="led" id="micLed"></span>
+        <span id="micLabel">MIC OFF</span>
+      </div>
+    </div>
+
+    <!-- Moldura LCD -->
+    <div class="screen-bezel">
+      <div class="hud-strip">
+        <div>PTS: <span class="val" id="scoreEl">0</span></div>
+        <div>VIDAS: <span class="val" id="livesEl">❤️❤️❤️</span></div>
+        <div>REC: <span class="val" id="bestEl">0</span></div>
+      </div>
+
+      <div class="screen-wrap">
+        <canvas id="gameCanvas" width="360" height="360"></canvas>
+
+        <!-- Tela Inicial -->
+        <div class="lcd-overlay" id="startOverlay">
+          <h2>🐸 TRAVESSIA</h2>
+          <p>Atravesse a estrada sem ser atingido! Fale <strong>up</strong>, <strong>down</strong>, <strong>left</strong> ou <strong>right</strong>.</p>
+          <button class="lcd-btn primary" id="startMicBtn">🎙️ INICIAR COM VOZ</button>
+        </div>
+
+        <!-- Tela de Game Over -->
+        <div class="lcd-overlay hidden" id="gameOverOverlay">
+          <h2 style="color: #ef476f;">GAME OVER</h2>
+          <p id="finalScoreMsg">Você fez 0 pontos.</p>
+          <button class="lcd-btn primary" id="restartBtn">🔄 JOGAR NOVAMENTE</button>
+        </div>
+      </div>
+
+      <!-- Visor do último comando -->
+      <div class="voice-ticker">
+        <span>VOZ: <strong id="lastCmdEl">AGUARDANDO</strong></span>
+        <span id="confEl">0%</span>
+      </div>
+    </div>
+
+    <!-- Banner de Erro -->
+    <div class="error-banner" id="errorBanner"></div>
+
+    <!-- Controles Físicos na Carcaça -->
+    <div class="controls-area">
+      <div class="dpad">
+        <div></div>
+        <button class="dpad-btn" id="btn-up" onclick="triggerManual('up')">▲</button>
+        <div></div>
+        <button class="dpad-btn" id="btn-left" onclick="triggerManual('left')">◀</button>
+        <div class="dpad-center"></div>
+        <button class="dpad-btn" id="btn-right" onclick="triggerManual('right')">▶</button>
+        <div></div>
+        <button class="dpad-btn" id="btn-down" onclick="triggerManual('down')">▼</button>
+        <div></div>
+      </div>
+
+      <div class="right-controls">
+        <div class="ab-buttons">
+          <button class="round-btn" title="Reiniciar" onclick="startGame()">R</button>
+          <button class="round-btn" title="Pular para frente" onclick="triggerManual('up')">A</button>
+        </div>
+        <div class="speaker">
+          <div class="slot"></div>
+          <div class="slot"></div>
+          <div class="slot"></div>
+          <div class="slot"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. CONFIGURAÇÕES DO MODELO DE VOZ (DIRECTIONAL4W)
+       ========================================================================= */
+    const VOICE_CONFIG = {
+      probabilityThreshold: 0.75,
+      overlapFactor: 0.50,
+      cooldownMs: 420
+    };
+
+    /* =========================================================================
+       2. ELEMENTOS DA INTERFACE
+       ========================================================================= */
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("scoreEl");
+    const livesEl = document.getElementById("livesEl");
+    const bestEl = document.getElementById("bestEl");
+    const startOverlay = document.getElementById("startOverlay");
+    const gameOverOverlay = document.getElementById("gameOverOverlay");
+    const finalScoreMsg = document.getElementById("finalScoreMsg");
+
+    const startMicBtn = document.getElementById("startMicBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const micLed = document.getElementById("micLed");
+    const micLabel = document.getElementById("micLabel");
+    const lastCmdEl = document.getElementById("lastCmdEl");
+    const confEl = document.getElementById("confEl");
+    const errorBanner = document.getElementById("errorBanner");
+
+    const dpadBtns = {
+      up: document.getElementById("btn-up"),
+      down: document.getElementById("btn-down"),
+      left: document.getElementById("btn-left"),
+      right: document.getElementById("btn-right")
+    };
+
+    /* =========================================================================
+       3. ESTADO DO JOGO (TRAVESSIA DO SAPO)
+       ========================================================================= */
+    const COLS = 9;
+    const ROWS = 9;
+    const CELL = canvas.width / COLS; // 40px
+
+    let recognizer = null;
+    let isListening = false;
+    let lastCmdTime = 0;
+
+    let isRunning = false;
+    let animId = null;
+    let lastTime = 0;
+
+    let score = 0;
+    let lives = 3;
+    let bestScore = Number(localStorage.getItem("pocketVozBest") || 0);
+    bestEl.textContent = bestScore;
+
+    const frog = { col: 4, row: 8 };
+
+    // Faixas da estrada (linhas 1 a 7 são pistas com veículos)
+    let lanes = [];
+
+    function setupLanes() {
+      lanes = [
+        { row: 1, speed: 55, dir: 1, color: "#ef476f", width: 58, cars: [20, 190] },
+        { row: 2, speed: 70, dir: -1, color: "#ffd166", width: 46, cars: [60, 220] },
+        { row: 3, speed: 50, dir: 1, color: "#118ab2", width: 64, cars: [10, 180] },
+        // Linha 4 é canteiro seguro (grama)
+        { row: 5, speed: 65, dir: -1, color: "#f78c6b", width: 50, cars: [40, 210] },
+        { row: 6, speed: 48, dir: 1, color: "#06d6a0", width: 62, cars: [0, 175] },
+        { row: 7, speed: 60, dir: -1, color: "#c77dff", width: 46, cars: [80, 250] }
+      ];
+    }
+
+    /* =========================================================================
+       4. MODELO DE VOZ PRÉ-TREINADO (TENSORFLOW.JS)
+       ========================================================================= */
+    async function initVoice() {
+      hideError();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showError("Seu navegador não suporta acesso ao microfone.");
+        setLed("error", "SEM MIC");
+        return false;
+      }
+
+      setLed("loading", "CARREGANDO");
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(t => t.stop());
+
+        recognizer = speechCommands.create("BROWSER_FFT", "directional4w");
+        await recognizer.ensureModelLoaded();
+
+        const labels = recognizer.wordLabels();
+
+        recognizer.listen(result => {
+          const scores = result.scores;
+          let maxScore = 0;
+          let detected = "";
+
+          for (let i = 0; i < labels.length; i++) {
+            if (scores[i] > maxScore) {
+              maxScore = scores[i];
+              detected = labels[i];
+            }
+          }
+
+          if (
+            detected === "_background_noise_" ||
+            detected === "_unknown_" ||
+            maxScore < VOICE_CONFIG.probabilityThreshold
+          ) {
+            return;
+          }
+
+          const now = Date.now();
+          if (now - lastCmdTime < VOICE_CONFIG.cooldownMs) return;
+          lastCmdTime = now;
+
+          updateVoiceTicker(detected, maxScore);
+          moveFrog(detected);
+        }, {
+          includeSpectrogram: false,
+          probabilityThreshold: VOICE_CONFIG.probabilityThreshold,
+          invokeCallbackOnNoiseAndUnknown: false,
+          overlapFactor: VOICE_CONFIG.overlapFactor
+        });
+
+        isListening = true;
+        setLed("on", "MIC ON");
+        return true;
+
+      } catch (err) {
+        console.error(err);
+        setLed("error", "ERRO MIC");
+        if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+          showError("Permissão do microfone negada. Libere o microfone no navegador e tente novamente.");
+        } else {
+          showError("Erro ao carregar o modelo de voz. Verifique sua conexão com a internet.");
+        }
+        return false;
+      }
+    }
+
+    /* =========================================================================
+       5. CONTROLE DO SAPO (VOZ E BOTÕES DO CONSOLE)
+       ========================================================================= */
+    function moveFrog(cmd) {
+      if (!isRunning) return;
+
+      lightDpad(cmd);
+
+      if (cmd === "up" && frog.row > 0) frog.row--;
+      else if (cmd === "down" && frog.row < ROWS - 1) frog.row++;
+      else if (cmd === "left" && frog.col > 0) frog.col--;
+      else if (cmd === "right" && frog.col < COLS - 1) frog.col++;
+
+      // Chegou ao topo (vitória-régia)!
+      if (frog.row === 0) {
+        score += 50;
+        updateScoreUI();
+        frog.col = 4;
+        frog.row = 8;
+
+        // Aumenta levemente a velocidade a cada travessia
+        lanes.forEach(l => l.speed = Math.min(130, l.speed + 6));
+      }
+    }
+
+    function triggerManual(cmd) {
+      if (!isRunning) return;
+      updateVoiceTicker(cmd + " (btn)", 1);
+      moveFrog(cmd);
+    }
+
+    /* =========================================================================
+       6. LOOP PRINCIPAL E RENDERIZAÇÃO
+       ========================================================================= */
+    function startGame() {
+      startOverlay.classList.add("hidden");
+      gameOverOverlay.classList.add("hidden");
+
+      score = 0;
+      lives = 3;
+      frog.col = 4;
+      frog.row = 8;
+      setupLanes();
+      updateScoreUI();
+      updateLivesUI();
+
+      isRunning = true;
+      lastTime = performance.now();
+      cancelAnimationFrame(animId);
+      animId = requestAnimationFrame(loop);
+    }
+
+    function loop(timestamp) {
+      const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+      lastTime = timestamp;
+
+      update(dt);
+      draw();
+
+      if (isRunning) {
+        animId = requestAnimationFrame(loop);
+      }
+    }
+
+    function update(dt) {
+      const frogX = frog.col * CELL + CELL / 2;
+
+      for (const lane of lanes) {
+        for (let i = 0; i < lane.cars.length; i++) {
+          lane.cars[i] += lane.speed * lane.dir * dt;
+
+          // Reposiciona o carro quando sai da tela
+          if (lane.dir === 1 && lane.cars[i] > canvas.width + 20) {
+            lane.cars[i] = -lane.width - 20;
+          } else if (lane.dir === -1 && lane.cars[i] < -lane.width - 20) {
+            lane.cars[i] = canvas.width + 20;
+          }
+
+          // Verifica colisão com o sapo
+          if (lane.row === frog.row) {
+            const carLeft = lane.cars[i];
+            const carRight = carLeft + lane.width;
+            if (frogX + 10 > carLeft && frogX - 10 < carRight) {
+              handleHit();
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    function handleHit() {
+      lives--;
+      updateLivesUI();
+      frog.col = 4;
+      frog.row = 8;
+
+      if (lives <= 0) {
+        isRunning = false;
+        cancelAnimationFrame(animId);
+        finalScoreMsg.textContent = `Pontuação final: ${score} pontos.`;
+        gameOverOverlay.classList.remove("hidden");
+      }
+    }
+
+    function draw() {
+      // Faixas de fundo
+      for (let r = 0; r < ROWS; r++) {
+        if (r === 0) {
+          ctx.fillStyle = "#1d3557"; // Rio / chegada
+        } else if (r === 4 || r === 8) {
+          ctx.fillStyle = "#2d6a4f"; // Grama segura
+        } else {
+          ctx.fillStyle = "#2b2d42"; // Asfalto
+        }
+        ctx.fillRect(0, r * CELL, canvas.width, CELL);
+
+        // Faixas tracejadas no asfalto
+        if (r !== 0 && r !== 4 && r !== 8 && r !== 3 && r !== 7) {
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+          ctx.setLineDash([10, 12]);
+          ctx.beginPath();
+          ctx.moveTo(0, (r + 1) * CELL);
+          ctx.lineTo(canvas.width, (r + 1) * CELL);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // Vitórias-régias na linha de chegada (row 0)
+      for (let c = 1; c < COLS; c += 2) {
+        ctx.fillStyle = "#40916c";
+        ctx.beginPath();
+        ctx.arc(c * CELL + CELL / 2, CELL / 2, 14, 0.2, Math.PI * 2 - 0.2);
+        ctx.fill();
+      }
+
+      // Veículos
+      for (const lane of lanes) {
+        const y = lane.row * CELL + 7;
+        const h = CELL - 14;
+        for (const x of lane.cars) {
+          ctx.fillStyle = lane.color;
+          ctx.beginPath();
+          ctx.roundRect(x, y, lane.width, h, 6);
+          ctx.fill();
+
+          // Para-brisa
+          ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+          const winX = lane.dir === 1 ? x + lane.width - 14 : x + 6;
+          ctx.fillRect(winX, y + 4, 8, h - 8);
+        }
+      }
+
+      // Sapo
+      const fx = frog.col * CELL + CELL / 2;
+      const fy = frog.row * CELL + CELL / 2;
+
+      ctx.fillStyle = "#74c69d";
+      ctx.beginPath();
+      ctx.arc(fx, fy, 13, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Olhos do sapo
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(fx - 5, fy - 7, 4, 0, Math.PI * 2);
+      ctx.arc(fx + 5, fy - 7, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#141521";
+      ctx.beginPath();
+      ctx.arc(fx - 5, fy - 8, 2, 0, Math.PI * 2);
+      ctx.arc(fx + 5, fy - 8, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* =========================================================================
+       7. AUXILIARES DE UI E EVENTOS
+       ========================================================================= */
+    function updateScoreUI() {
+      scoreEl.textContent = score;
+      if (score > bestScore) {
+        bestScore = score;
+        bestEl.textContent = bestScore;
+        localStorage.setItem("pocketVozBest", bestScore);
+      }
+    }
+
+    function updateLivesUI() {
+      livesEl.textContent = "❤️".repeat(Math.max(0, lives)) || "💀";
+    }
+
+    function updateVoiceTicker(label, prob) {
+      lastCmdEl.textContent = label;
+      confEl.textContent = `${Math.round(prob * 100)}%`;
+    }
+
+    function lightDpad(dir) {
+      Object.values(dpadBtns).forEach(b => b.classList.remove("lit"));
+      if (dpadBtns[dir]) {
+        dpadBtns[dir].classList.add("lit");
+        setTimeout(() => dpadBtns[dir].classList.remove("lit"), 300);
+      }
+    }
+
+    function setLed(state, text) {
+      micLed.className = "led " + state;
+      micLabel.textContent = text;
+    }
+
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.classList.add("visible");
+    }
+
+    function hideError() {
+      errorBanner.textContent = "";
+      errorBanner.classList.remove("visible");
+    }
+
+    startMicBtn.addEventListener("click", async () => {
+      startMicBtn.disabled = true;
+      startMicBtn.textContent = "⏳ CARREGANDO...";
+
+      const ok = isListening ? true : await initVoice();
+
+      startMicBtn.disabled = false;
+      startMicBtn.textContent = "🎙️ INICIAR COM VOZ";
+
+      if (ok) startGame();
+    });
+
+    restartBtn.addEventListener("click", startGame);
+
+    // Desenho inicial
+    setupLanes();
+    draw();
+  </script>
+</body>
+</html>
